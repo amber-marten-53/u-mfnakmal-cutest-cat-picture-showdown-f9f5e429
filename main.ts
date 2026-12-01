@@ -87,15 +87,33 @@ function curve(start: Point, ...segments: number[][]): Point[] {
   }
   return points;
 }
+// A stroke is a union of round-ended segments. Blend every covered pixel once,
+// so translucent yarn and whiskers keep their intended opacity at joins.
+const strokeMarks = new Uint32Array(SIDE * SIDE);
+let strokeId = 0;
 function stroke(points: Point[], width: number, p: Paint) {
-  const r = width / 2;
+  const r = width / 2, rr = r * r;
+  const stamp = ++strokeId;
   for (let k = 1; k < points.length; k++) {
     const a = points[k - 1], b = points[k];
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const n = Math.max(1, Math.ceil(length / Math.max(0.65, r * 0.55)));
-    for (let j = 0; j <= n; j++) {
-      const t = j / n;
-      ellipse(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, r, r, p);
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const lengthSquared = dx * dx + dy * dy;
+    const x0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - r) * SCALE));
+    const x1 = Math.min(SIDE - 1, Math.ceil((Math.max(a[0], b[0]) + r) * SCALE));
+    const y0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - r) * SCALE));
+    const y1 = Math.min(SIDE - 1, Math.ceil((Math.max(a[1], b[1]) + r) * SCALE));
+    for (let iy = y0; iy <= y1; iy++) {
+      const y = (iy + 0.5) / SCALE;
+      for (let ix = x0; ix <= x1; ix++) {
+        const index = iy * SIDE + ix;
+        if (strokeMarks[index] === stamp) continue;
+        const x = (ix + 0.5) / SCALE;
+        const t = lengthSquared === 0 ? 0 : clamp(((x - a[0]) * dx + (y - a[1]) * dy) / lengthSquared);
+        if ((x - a[0] - t * dx) ** 2 + (y - a[1] - t * dy) ** 2 <= rr) {
+          strokeMarks[index] = stamp;
+          blend(ix, iy, paintAt(p, x, y));
+        }
+      }
     }
   }
 }
